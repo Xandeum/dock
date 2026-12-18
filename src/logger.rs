@@ -23,7 +23,7 @@ impl Log for Logger {
             println!(
                 "[{}] [{}] {} - {}",
                 Local::now().format("%Y-%m-%d %H:%M:%S"),
-                self.version, 
+                self.version,
                 record.level(),
                 record.args()
             );
@@ -37,7 +37,7 @@ static LOGGER: OnceLock<Logger> = OnceLock::new();
 
 pub fn init_logger(version: &str) -> Result<(), SetLoggerError> {
     let logger = Logger::new(version);
-    LOGGER.set(logger).ok(); 
+    LOGGER.set(logger).ok();
     log::set_logger(LOGGER.get().unwrap())?;
     log::set_max_level(LevelFilter::Info);
     Ok(())

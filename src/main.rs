@@ -3,10 +3,10 @@ use log::{debug, error, info, warn};
 use logger::init_logger;
 use prost::Message;
 use protos::{Opcode, Request};
-use solana_sdk::{
-    pubkey::Pubkey,
-    sanitize::SanitizeError,
-    transaction::{SanitizedVersionedTransaction, VersionedTransaction},
+use solana_pubkey::Pubkey;
+use solana_sanitize::SanitizeError;
+use solana_transaction::versioned::{
+    sanitized::SanitizedVersionedTransaction, VersionedTransaction,
 };
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -15,9 +15,12 @@ use std::sync::{
 use std::{env, net::IpAddr, thread};
 use std::{str::FromStr, time::Duration};
 
-use crate::protos::{ResponseWrapper, Status, response::Response};
+use crate::protos::{response::Response, ResponseWrapper, Status};
 
 pub mod logger;
+
+#[cfg(test)]
+mod decode_tests;
 
 mod protos {
     include!(concat!(env!("OUT_DIR"), "/_.rs"));
@@ -207,7 +210,7 @@ fn main() {
                                         }
                                     }
                                     Some(Response::Tx(res)) => {
-                                        if res.status == Status::Processing as i32{
+                                        if res.status == Status::Processing as i32 {
                                             continue;
                                         }
                                     }
@@ -452,8 +455,24 @@ fn print_usage_and_exit() -> ! {
     std::process::exit(1);
 }
 
+/// Decode one todock frame.
+///
+/// `xandeum-agave` v4.5.1 writes either:
+/// - `bincode::serialize(&VersionedTransaction)` for non-poke shield
+///   transactions (legacy, v0, and v1), or
+/// - `bincode::serialize(&Request)` for poke instructions (`0x00 0x04`).
+///
+/// v1's SIMD-0385 packet encoding puts signatures at the end. The serde impl
+/// on `VersionedTransaction` does not: signatures are a short-vec first, then
+/// the message (v1 prefixed with `0x81`). That is the frame this function
+/// accepts. A raw v1 wire packet will not deserialize here.
+///
+/// A frame that deserializes as a `VersionedTransaction` and passes
+/// `SanitizedVersionedTransaction::try_new` is not also tried as a `Request`,
+/// even when it yields no storage requests. Poke frames are encoded so they
+/// are not a sanitized transaction, and fall through to the `Request` decode.
 fn deserialize_requests(msg: Vec<u8>) -> Vec<Request> {
-    if let Ok(tx) = bincode::deserialize(&msg) {
+    if let Ok(tx) = bincode::deserialize::<VersionedTransaction>(&msg) {
         if let Ok(reqs) = process_tx_to_proto_structure(tx) {
             return reqs;
         }
